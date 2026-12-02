@@ -136,6 +136,15 @@ main{max-width:1248px;padding-top:17px}
 .offer-details dt{font-size:12px;font-weight:700;color:var(--muted)}
 .offer-details dd{margin:1px 0 0}
 
+
+.spot-search{padding:14px 17px;background:#fbf8fd;border-bottom:1px solid #e6dcef}
+.spot-search label{display:block;font-size:14px;font-weight:700;color:var(--dark);margin-bottom:7px}
+.spot-search-controls{display:flex;gap:8px;flex-wrap:wrap}
+.spot-search input{background:white;border:1px solid #b6a5c6;border-radius:8px;padding:9px 11px;font-size:16px;color:var(--ink);flex:1 1 240px;min-width:0}
+.spot-search .ghost{padding-inline:10px}
+.spot-search-example{display:block;margin-top:8px;color:var(--muted);font-size:12px}
+.spot-search-empty{margin:0;padding:14px 17px;color:var(--muted);font-size:14px}
+@media(max-width:440px){.spot-search{padding:11px}.spot-search input{flex-basis:100%}}
 </style>
 </head>
 <body><main>
@@ -185,6 +194,64 @@ const avatar=(id)=>'<img class="avatar" alt="" src="'+portraits[id]+'" width="52
 el('li-nav-items').innerHTML=[['Home','home'],['My Network','network'],['Jobs','jobs'],['Messaging','chat'],['Notifications','bell'],['Me','me']].map(([label,icon])=>'<span class="li-nav-item '+icon+'">'+(icon==='me'?avatar(10):svg(icon))+label+'</span>').join('');
 const profiles={alum:{query:'Microsoft',school:'New York University',company:'Microsoft',loc:['Seattle, Washington','Redmond, Washington','Greater Seattle Area','New York, New York','Greater Seattle Area','San Francisco Bay Area','Redmond, Washington','Greater Seattle Area']},peer:{query:'NYU Stern',school:'NYU Stern School of Business',company:'Current company',loc:['New York, New York','New York City Metropolitan Area','New York, New York']}};
 profiles.compare=profiles.alum;
+const spotExamples={
+ alum:'An alum who moved from finance into product management and is open to a chat',
+ peer:'A classmate interested in product management who wants to practice interviews'
+};
+const spotState={alum:{draft:'',query:''},peer:{draft:'',query:''}};
+const spotWords=new Set('a an any and are am as at be been by can could do does for from had has have help how i in into is it like look looking may me my of on one or please show find seeking search want wants was were what which who will with would someone somebody people person alum alumni alumnus alumna classmate classmates peer peers student students fellow stern nyu mba looking interested willing open getting their they them to that the this there about get need connect talk make making share'.split(' '));
+function spotNormalize(str){
+ return str.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim()
+  .replace(/\b(?:product managers?|product roles?|pm)\b/g,'product management')
+  .replace(/\b(?:software engineers?)\b/g,'software engineering')
+  .replace(/\b(?:financial planning and analysis|fp a)\b/g,'finance')
+  .replace(/\b(?:switch(?:ed|ing)?|mov(?:e|es|ed|ing)|transition(?:s|ed|ing)?|pivot(?:ed|ing)?|career chang(?:e|es|ing))\b/g,'transition')
+  .replace(/\b(?:career chats?|chats?|informational interviews?|mentors?|mentorship|advice|career conversations?)\b/g,'careerchat')
+  .replace(/\b(?:mock interviews?|interview (?:practice|prep(?:aration)?)|practi[cs](?:e|ing) interviews?|prep(?:are|aring)? for interviews?)\b/g,'interviewpractice')
+  .replace(/\b(?:interviews?)\b/g,'interview')
+  .replace(/\b(?:remote|online|zoom)\b/g,'virtual');
+}
+function spotResults(s,info){
+ const all=s.rows.map(([n,r],i)=>({n,r,i}));
+ const state=nyuView?spotState[mode]:null;
+ if(!state?.query)return all;
+ const normalized=spotNormalize(state.query);
+ const terms=[...new Set(normalized.split(' ').filter(word=>word&&!spotWords.has(word)))];
+ if(!terms.length)return [];
+ const transition=normalized.match(/\bfrom (.+?) (?:to|into) ([a-z0-9 ]+)/);
+ return all.filter(({n,r,i})=>{
+  const visible=[n,r,info.loc[i],mode==='alum'?info.company:''];
+  if(mode==='alum'&&i===0&&available){
+   visible.push(jordanOffer.note,...jordanOffer.options);
+   if(jordanOffer.options.size)visible.push(jordanOffer.format,jordanOffer.availability);
+   if(jordanOffer.shareInterests)visible.push(jordanOffer.goal,jordanOffer.sought);
+  }
+  if(mode==='peer'&&i===0)visible.push(s.note,s.role,...s.tags);
+  const member=spotNormalize(visible.join(' '));
+  if(transition){
+   const direction=member.match(/\bfrom (.+?) (?:to|into) ([a-z0-9 ]+)/);
+   if(!direction||!direction[1].includes(transition[1]))return false;
+   const topic=transition[2].split(/ (?:and|who|with|for|so) /)[0].trim();
+   if(topic&&!direction[2].startsWith(topic))return false;
+  }
+  const tokens=new Set(member.split(' '));
+  return terms.every(word=>tokens.has(word)||(word==='interview'&&tokens.has('interviewpractice')));
+ });
+}
+function spotSearchForm(){
+ if(!nyuView||!spotState[mode])return '';
+ return '<form class="spot-search" id="spot-search" role="search" aria-label="Search Stern Spotlight"><label for="spot-query">Who are you looking for?</label><div class="spot-search-controls"><input id="spot-query" type="text" maxlength="240" autocomplete="off" placeholder="Describe who you’re looking for" aria-describedby="spot-example"><button type="submit" class="primary">Search</button>'+(spotState[mode].query?'<button type="button" id="spot-clear" class="ghost">Clear</button>':'')+'</div><span id="spot-example" class="spot-search-example">Try: “'+spotExamples[mode]+'”</span></form>';
+}
+function wireSpotSearch(){
+ const form=el('spot-search');
+ if(!nyuView||!spotState[mode]||!form)return;
+ const input=el('spot-query'),state=spotState[mode];
+ input.value=state.draft;
+ input.oninput=()=>{state.draft=input.value;};
+ form.onsubmit=e=>{e.preventDefault();state.draft=input.value;state.query=input.value.trim();opened=false;step='base';render();el('spot-query').focus({preventScroll:true});};
+ const clear=el('spot-clear');
+ if(clear)clear.onclick=()=>{state.query=state.draft='';opened=false;step='base';render();el('spot-query').focus({preventScroll:true});};
+}
 const rail='<aside class="li-rail" aria-label="Search sidebar"><div class="li-card"><h3>Search tips</h3><p>Use Current company and School to narrow your people search.</p></div><div class="li-footer"><span>About</span><span>Accessibility</span><span>Help Center</span><span>Privacy &amp; Terms</span><span>LinkedIn mockup</span></div></aside>';
 function badge(person,own=false){
  if(!nyuView||(!own&&mode==='alum'&&!available))return '';
@@ -200,8 +267,10 @@ function linkedin(s){
  if(profile){
   context.innerHTML='<div class="li-grid"><div><article class="li-card"><div class="cover"></div><div class="profile-body">'+avatar(0)+'<h2 class="profile-title">Jordan Lee</h2>'+badge('Jordan Lee',true)+'<p>Product Manager at Microsoft</p><p class="profile-meta">Seattle, Washington, United States <span aria-hidden="true">·</span> Contact info</p><p class="profile-meta">500+ connections</p><div class="actions"><span class="li-action li-filled">'+svg('person',14)+'Connect</span><span class="li-action">Message</span></div></div></article><article class="li-card experience"><h3>Experience</h3><div class="exp-row"><span class="msmark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><strong>Product Manager</strong><br>Microsoft</div></div></article><article class="li-card experience"><h3>Education</h3><p>NYU Stern School of Business</p></article></div>'+rail+'</div>';return;
  }
- const content=s.rows.map(([n,r],i)=>'<li class="row li-person">'+avatar((mode==='peer'?8:0)+i)+'<div><div class="person-heading"><strong>'+n+' <span class="li-degree">· '+(mode==='peer'?'1st':i%3===0?'2nd':'3rd+')+'</span></strong>'+(i===0&&mode!=='compare'?badge(n):'')+'</div><small class="li-role">'+r+(mode!=='peer'?' at Microsoft':'')+'</small><small class="li-place">'+info.loc[i]+'</small>'+(mode==='compare'?'<small class="cmp-evidence">'+compareFacts[i].evidence+'</small>':'')+'</div><span class="li-action">'+svg(mode==='peer'?'chat':'person',14)+(mode==='peer'?'Message':'Connect')+'</span></li>').join('');
- context.innerHTML='<div class="li-grid"><section class="li-card" aria-label="'+s.title+'"><h2 class="li-title">People<small>'+s.rows.length+' results</small></h2><ul class="rows li-results">'+content+'</ul><p class="li-result-note">'+(mode==='compare'?'These six fictional alumni haven’t listed a Spotlight offer.':'Fictional results for this class demo.')+'</p></section>'+rail+'</div>';
+ const matches=spotResults(s,info);
+ const searching=nyuView&&Boolean(spotState[mode]?.query);
+ const content=matches.map(({n,r,i})=>'<li class="row li-person">'+avatar((mode==='peer'?8:0)+i)+'<div><div class="person-heading"><strong>'+n+' <span class="li-degree">· '+(mode==='peer'?'1st':i%3===0?'2nd':'3rd+')+'</span></strong>'+(i===0&&mode!=='compare'?badge(n):'')+'</div><small class="li-role">'+r+(mode!=='peer'?' at Microsoft':'')+'</small><small class="li-place">'+info.loc[i]+'</small>'+(mode==='compare'?'<small class="cmp-evidence">'+compareFacts[i].evidence+'</small>':'')+'</div><span class="li-action">'+svg(mode==='peer'?'chat':'person',14)+(mode==='peer'?'Message':'Connect')+'</span></li>').join('');
+ context.innerHTML='<div class="li-grid"><section class="li-card" aria-label="'+s.title+'"><h2 class="li-title">People</h2>'+spotSearchForm()+'<p class="li-result-note" role="status">'+matches.length+(searching?(matches.length===1?' Spotlight match':' Spotlight matches'):(matches.length===1?' result':' results'))+'</p>'+(matches.length?'<ul class="rows li-results">'+content+'</ul>':'<p class="spot-search-empty">No matches in the demo profiles. Try a name, role, or interest.</p>')+'<p class="li-result-note">'+(mode==='compare'?'These six fictional alumni haven’t listed a Spotlight offer.':'Fictional results for this class demo.')+'</p></section>'+rail+'</div>';
 }
 const meetingFormats=['','Virtual','In person','Either'];
 function optionalField(id,label,value,placeholder){
@@ -241,7 +310,7 @@ function renderComparison(){
 }
 function render(){
  const s=scenes[mode];el('scene').setAttribute('aria-labelledby','tab-'+mode);
- linkedin(s);
+ linkedin(s);wireSpotSearch();
  el('compare-open')?.remove();
  el('scene').classList.toggle('nolens',!opened);
  viewToggle.textContent=nyuView?'Show public view':'Show NYU member view';
