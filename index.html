@@ -291,23 +291,74 @@ function studentDetails(){
  return rows.length?'<dl class="offer-details">'+rows.map(([label,val])=>'<div><dt>'+label+'</dt><dd>'+escapeText(val)+'</dd></div>').join('')+'</dl>':'';
 }
 const compareFacts=[
- {evidence:'FP&A Analyst → Product Manager',finance:['Strong fit','Made the move from financial planning and analysis into product management.'],engineering:['Partial fit','Works in product management, but the previous role was in finance.']},
- {evidence:'Finance Analyst → Product Finance Lead',finance:['Not enough evidence','Both shown roles are in finance. “Product Finance” doesn’t establish a move into product management.'],engineering:['Not enough evidence','The roles shown don’t establish a move from engineering into product management.']},
- {evidence:'Software Engineer → Senior Product Manager',finance:['Partial fit','Works in product management and changed functions, but the prior role was in engineering.'],engineering:['Strong fit','Made the move from software engineering into product management.']},
- {evidence:'Enterprise Account Executive; no previous roles listed',finance:['Not enough evidence','The sales title and limited history don’t establish the transition.'],engineering:['Not enough evidence','The sales title and limited history don’t establish the transition.']},
- {evidence:'UX Researcher → Product Designer',finance:['Not enough evidence','Shows a move from research into design, not finance into product management.'],engineering:['Not enough evidence','Shows a move from research into design, not engineering into product management.']},
- {evidence:'Program Manager; no previous roles listed',finance:['Not enough evidence','No previous role is shown, and program management isn’t the same as product management.'],engineering:['Not enough evidence','No previous role is shown, and program management isn’t the same as product management.']}
-];
-const compareGoals={finance:'Move from finance into product management',engineering:'Move from engineering into product management'};
-let compareGoal='finance', compareRan=false, compareDraft=null;
-function renderComparison(){
- const order={'Strong fit':0,'Partial fit':1,'Not enough evidence':2};
- const sorted=compareFacts.map((f,i)=>({f,i})).sort((a,b)=>order[a.f[compareGoal][0]]-order[b.f[compareGoal][0]]);
- lens.innerHTML='<h2>Compare profiles</h2><p class="cmp-disclaimer">System 1-style first pass, simulated. Six fictional profiles. Fit for your question is not willingness to reply.</p><form class="result stack offer-editor cmp-form" id="compare-form"><label for="compare-goal">Your goal</label><select id="compare-goal">'+Object.entries(compareGoals).map(([key,label])=>'<option value="'+key+'" '+(key===compareGoal?'selected':'')+'>'+label+'</option>').join('')+'</select><button class="primary" type="submit">Compare 6 profiles</button></form>'+(compareRan?'<h3 id="compare-results" tabindex="-1">Fit for your goal</h3>'+sorted.map(({f,i})=>{const [label,why]=f[compareGoal];return '<article class="result cmp-card"><span class="cmp-label '+(label==='Strong fit'?'strong-fit':'')+'">'+label+'</span><strong>'+scenes.compare.rows[i][0]+'</strong><p>'+why+'</p><p class="cmp-disclaimer">Profile evidence: '+f.evidence+'</p>'+(label==='Strong fit'?'<button type="button" class="ghost" id="compare-draft">Draft an introduction</button>':'')+'</article>';}).join(''):'')+(compareDraft!==null?'<div class="response" id="compare-draft-box" tabindex="-1"><strong>Draft to '+scenes.compare.rows[compareDraft][0]+'</strong><p>Hi '+scenes.compare.rows[compareDraft][0].split(' ')[0]+', I’m a Stern student exploring a move from '+compareGoal+' into product management. Would you be open to a short chat about how you made that transition?</p><small>Nothing is sent from this demo.</small></div>':'');
- el('compare-goal').onchange=e=>{compareGoal=e.target.value;compareRan=false;compareDraft=null;renderComparison();el('compare-goal').focus();};
- el('compare-form').onsubmit=e=>{e.preventDefault();compareRan=true;compareDraft=null;renderComparison();el('compare-results').focus();};
- if(el('compare-draft'))el('compare-draft').onclick=()=>{compareDraft=sorted[0].i;renderComparison();el('compare-draft-box').focus();};
+ {prior:'FP&A Analyst',current:'Product Manager',from:'finance',to:'product management'},
+ {prior:'Finance Analyst',current:'Product Finance Lead',from:'finance',to:'product finance'},
+ {prior:'Software Engineer',current:'Senior Product Manager',from:'engineering',to:'product management'},
+ {prior:'',current:'Enterprise Account Executive',from:'',to:'sales'},
+ {prior:'UX Researcher',current:'Product Designer',from:'ux research',to:'product design'},
+ {prior:'',current:'Program Manager',from:'',to:'program management'}
+].map(p=>({...p,evidence:p.prior?p.prior+' → '+p.current:p.current+'; no previous roles listed'}));
+const compareExamples=['I want to move from finance into product management.','Who switched from software engineering to product management?'];
+const compareAliases={
+ 'product finance':/\bproduct finance\b/,
+ 'product management':/\b(product management|product managers?|pm)\b/,
+ 'product design':/\b(product design(?:ers?)?|ux design(?:ers?)?)\b/,
+ 'program management':/\b(program management|program managers?)\b/,
+ 'ux research':/\b(ux research(?:ers?)?|user (?:experience )?research(?:ers?)?)\b/,
+ finance:/\b(finance|finance analysts?|financial analysts?|financial planning(?: and analysis)?|fp\s*&\s*a)\b/,
+ engineering:/\b((?:software )?engineer(?:s|ing)?|software developers?)\b/,
+ sales:/\b(sales|(?:enterprise )?account executives?)\b/
+};
+let compareGoal='', compareSubmitted='', compareDraft=null;
+function compareTerms(text){
+ const t=text.toLowerCase();
+ const groups=Object.entries(compareAliases).filter(([,rule])=>rule.test(t)).map(([key])=>key);
+ return groups.includes('product finance')?groups.filter(k=>k!=='finance'):groups;
 }
+function parseComparison(raw){
+ const text=raw.toLowerCase().replace(/[’']/g,"'").replace(/[→]/g,' to ').replace(/\s+/g,' ').trim();
+ if(/\b(not|no|without|except)\b/.test(text))return null;
+ const directional=text.match(/\bfrom\s+(.+?)\s+(?:to|into|towards?)\s+([^.!?;,]+)/);
+ const became=text.match(/(?:^|\b(?:an?|the|somebody|someone)\s+)([^.!?;,]+?)\s+(?:who\s+)?(?:became|turned into|pivoted (?:to|into)|switched (?:to|into)|moved (?:to|into)|transitioned (?:to|into))\s+([^.!?;,]+)/);
+ const shorthand=text.match(/^([^.!?;,]+?)\s+(?:to|into)\s+([^.!?;,]+)[.?!]?$/);
+ const d=directional||became||shorthand;
+ if(d){
+  if(/\b(?:at|with|and|or|but)\b/.test(d[2].replace(/\bat microsoft\s*$/,'')))return null;
+  const from=compareTerms(d[1]),to=compareTerms(d[2]);
+  if(from.length===1&&to.length===1)return {from:from[0],to:to[0]};
+  return null;
+ }
+ // A single, positively stated role is supported; other queries are not silently narrowed.
+ if(/\b(not|no|without|former|previously|used to|left|and|or|but|except|who also)\b/.test(text))return null;
+ const types=compareTerms(text);
+ const simple=/^(?:find(?: me)? |show(?: me)? |i(?:'m| am) looking for |i want to (?:talk to|meet|find) |who (?:works|is) in )?(?:an? |any |someone (?:in|who works in) )?/;
+ const role=text.replace(simple,'').replace(/\s+(?:at microsoft|alumni|alums?|roles?|please)[.?!]*$/,'').replace(/[.?!]+$/,'').trim();
+ if(types.length!==1)return null;
+ const hit=compareAliases[types[0]].exec(role);
+ return hit&&hit[0]===role?{to:types[0]}:null;
+}
+function scoreComparison(goal,f){
+ if(!goal)return [0,'Try a specific role or a transition this demo can recognize.'];
+ if(goal.from&&f.from===goal.from&&f.to===goal.to)return [2,'This profile shows both sides of the move you described.'];
+ if(!goal.from&&f.to===goal.to)return [2,'The current role matches what you’re looking for.'];
+ if(goal.from&&f.to===goal.to)return [1,f.prior?'The current role matches, but the previous role shown is different.':'The current role matches, but no previous role is listed.'];
+ if(goal.from&&f.from===goal.from)return [1,'The previous role matches, but the current role is different.'];
+ return [0,'The roles shown don’t establish the fit you asked for.'];
+}
+function renderComparison(){
+ const goal=parseComparison(compareSubmitted);
+ const sorted=compareFacts.map((f,i)=>({f,i,match:scoreComparison(goal,f)})).sort((a,b)=>b.match[0]-a.match[0]);
+ const labels=['Not enough evidence','Partial fit','Strong fit'];
+ const results=compareSubmitted?'<h3 id="compare-results" tabindex="-1">Fit for your goal</h3>'+(!goal?'<p class="cmp-disclaimer">This demo didn’t recognize that goal. Try a role or a transition like “from UX research into product design.”</p>':'')+sorted.map(({f,i,match})=>'<article class="result cmp-card"><span class="cmp-label '+(match[0]===2?'strong-fit':'')+'">'+labels[match[0]]+'</span><strong>'+scenes.compare.rows[i][0]+'</strong><p>'+match[1]+'</p><p class="cmp-disclaimer">Profile evidence: '+f.evidence+'</p>'+(match[0]===2?'<button type="button" class="ghost" data-draft-profile="'+i+'">Draft an introduction</button>':'')+'</article>').join(''):'';
+ const draftFact=compareDraft===null?null:compareFacts[compareDraft];
+ lens.innerHTML='<h2>Compare profiles</h2><p class="cmp-disclaimer">System 1-style first pass, simulated. Six fictional profiles. Fit for your question is not willingness to reply.</p><form class="result stack offer-editor cmp-form" id="compare-form"><label for="compare-goal">What are you looking for?</label><textarea id="compare-goal" rows="3" maxlength="240" required placeholder="Describe the role or career move you’re interested in" aria-describedby="compare-example"></textarea><div id="compare-example" class="cmp-disclaimer">Try: “'+compareExamples[0]+'”</div><button class="primary" type="submit">Compare 6 profiles</button></form>'+results+(draftFact?'<div class="response" id="compare-draft-box" tabindex="-1"><strong>Draft to '+scenes.compare.rows[compareDraft][0]+'</strong><p>Hi '+scenes.compare.rows[compareDraft][0].split(' ')[0]+', I’m a Stern student and I’d love to hear about '+(goal?.from&&draftFact.prior?'your move from '+draftFact.prior+' to '+draftFact.current:'your work as '+(/^[aeiou]/i.test(draftFact.current)?'an ':'a ')+draftFact.current)+'. Would you be open to a short chat?</p><small>Nothing is sent from this demo.</small></div>':'');
+ const input=el('compare-goal');
+ input.value=compareGoal;
+ input.oninput=()=>{compareGoal=input.value;input.setCustomValidity('');};
+ el('compare-form').onsubmit=e=>{e.preventDefault();compareGoal=input.value;if(!input.value.trim()){input.setCustomValidity('Enter a goal to compare these profiles.');input.reportValidity();return;}compareSubmitted=input.value.trim();compareDraft=null;renderComparison();el('compare-results').focus();};
+ for(const button of lens.querySelectorAll('[data-draft-profile]'))button.onclick=()=>{compareDraft=Number(button.dataset.draftProfile);renderComparison();el('compare-draft-box').focus();};
+}
+
 function render(){
  const s=scenes[mode];el('scene').setAttribute('aria-labelledby','tab-'+mode);
  linkedin(s);wireSpotSearch();
